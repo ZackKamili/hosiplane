@@ -1,228 +1,219 @@
-# HospiPlan - Système de Gestion de Planning Hospitalier
+# HospiPlan
 
-## Configuration locale
+HospiPlan est un projet Django de gestion des plannings hospitaliers. Il permet de décrire les soignants, leurs compétences et contrats, les services et les gardes, puis de proposer des affectations en tenant compte de plusieurs contraintes. Une interface web permet de consulter les données et de générer un planning ; une API REST expose les mêmes ressources.
 
-Ce dépôt ne contient aucun identifiant de connexion ni mot de passe de base de données.
-Après avoir installé les dépendances avec `pip install -r requirements.txt`,
-copiez `.env.example` vers `.env` et remplacez `DJANGO_SECRET_KEY` et
-`DB_PASSWORD` par vos propres valeurs. Créez la base PostgreSQL indiquée par
-`DB_NAME`, puis lancez `python manage.py migrate` et `python manage.py runserver`.
-Créez votre compte administrateur avec `python manage.py createsuperuser`.
+> **État du projet :** application de démonstration et base de travail. Le dépôt ne contient ni base de données, ni données de démonstration, ni identifiants de connexion. La configuration et les contrôles d'accès doivent être renforcés avant toute utilisation en production.
 
-Les routes disponibles sont déclarées dans `planning/urls.py`. L'interface web
-est accessible sur `/login/` et la gestion sur `/manage/`.
+## Sommaire
 
-## Vue d'ensemble
+- [Fonctionnement](#fonctionnement)
+- [Technologies et structure](#technologies-et-structure)
+- [Installation locale](#installation-locale)
+- [Première utilisation](#première-utilisation)
+- [Modèle de données](#modèle-de-données)
+- [API REST](#api-rest)
+- [Moteur de planning](#moteur-de-planning)
+- [Tests](#tests)
+- [Limites connues](#limites-connues)
 
-**HospiPlan** est un système complet de gestion de planning pour les établissements hospitaliers, développé en 3 phases avec Python/Django et PostgreSQL.
+## Fonctionnement
 
-### 📋 Phases du Projet
+Le parcours principal est le suivant :
 
-- **Phase 1** : Modèle de données SQL complet (schéma, relations, constraints)
-- **Phase 2** : API REST Django avec CRUD complèt
-- **Phase 3** : Moteur de génération de planning intelligent avec contraintes
+1. Créer les services et leurs unités de soins.
+2. Définir les types de garde, les soignants, leurs contrats et, si nécessaire, leurs certifications et absences.
+3. Créer les gardes à couvrir (date, heures, unité, effectifs minimal et maximal).
+4. Demander une proposition de planning pour un service et une période.
+5. Examiner la proposition, puis l'enregistrer. La génération seule ne modifie pas les affectations en base.
 
----
+Les affectations enregistrées sont des objets `ShiftAssignment` reliant un soignant (`Staff`) à une garde (`Shift`). Le moteur de génération est un algorithme de sélection par ordre chronologique des gardes et par score des candidats ; il ne fait pas appel à un service d'intelligence artificielle externe.
 
-## 🚀 Démarrage rapide
+## Technologies et structure
+
+- **Backend :** Python, Django 6.0.3 et Django REST Framework 3.17.1.
+- **Base de données :** PostgreSQL, avec le pilote `psycopg2-binary`.
+- **Interface :** templates Django avec JavaScript côté navigateur.
+- **Tests :** `django.test.TestCase` et client de test DRF.
+
+```text
+hosiplane/
+├── .env.example                 Exemple de configuration locale
+├── .gitignore                   Exclusions Git, dont .env
+├── requirements.txt             Dépendances Python
+├── manage.py                    Commandes Django
+├── Lancer_HospiPlan.bat         Lanceur de démonstration Windows
+├── hospisched/
+│   ├── settings.py              Configuration Django et PostgreSQL
+│   └── urls.py                  Routes racines
+└── planning/
+    ├── models.py                Modèles de données
+    ├── serializers.py           Sérialisation et validation des affectations
+    ├── views.py                 API, génération et pages web
+    ├── urls.py                  Routes de l'application
+    ├── admin.py                 Enregistrement des modèles dans Django Admin
+    ├── migrations/              Évolution du schéma
+    ├── templates/planning/      Pages de connexion, tableau et planning
+    ├── tests.py                 Tests API et planning
+    └── tests_phase3.py          Tests des contraintes
+```
+
+Les fichiers `PRESENTATION.md`, `PRESENTATION_FRANCAIS.md` et `GETTING_STARTED.md` sont des supports de présentation. Ce README décrit le code actuellement présent.
+
+## Installation locale
 
 ### Prérequis
-- Python 3.8+
-- Django 6.0
-- PostgreSQL 12+
-- pip (gestionnaire de packages Python)
 
-### Installation
+- Python **3.12 ou plus récent** ; le projet a été vérifié localement avec Python 3.14.
+- PostgreSQL accessible depuis la machine.
+- `git` et `pip`.
 
-1. **Cloner/accéder au projet**
+### 1. Cloner le projet et installer les dépendances
+
 ```bash
-cd c:\Users\Rog\Desktop\hosiplane
+git clone https://github.com/ZackKamili/hosiplane.git
+cd hosiplane
+python -m venv .venv
 ```
 
-2. **Créer et activer un environnement virtuel** (optionnel mais recommandé)
+Activer l'environnement virtuel :
+
+```powershell
+# Windows PowerShell
+.venv\Scripts\Activate.ps1
+```
+
 ```bash
-python -m venv venv
-# Windows
-venv\Scripts\activate
-# macOS/Linux
-source venv/bin/activate
+# macOS ou Linux
+source .venv/bin/activate
 ```
 
-3. **Installer les dépendances**
+Installer les paquets :
+
 ```bash
-pip install django djangorestframework psycopg2-binary
+python -m pip install -r requirements.txt
 ```
 
-4. **Configurer la base de données**
-   - Assurez-vous que PostgreSQL est en cours d'exécution
-   - Créer une base de données `hosiplane_db`
-   - Mettre à jour les paramètres dans `hospisched/settings.py` :
-```python
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': 'hosiplane_db',
-        'USER': 'postgres',
-        'PASSWORD': 'votre_mot_de_passe',
-        'HOST': 'localhost',
-        'PORT': '5432',
-    }
-}
+### 2. Préparer PostgreSQL
+
+Créer une base vide et un utilisateur PostgreSQL qui peut y créer des tables. Exemple dans `psql`, à adapter à votre environnement :
+
+```sql
+CREATE USER hosiplane_user WITH PASSWORD 'choisir-un-mot-de-passe';
+CREATE DATABASE hosiplane_db OWNER hosiplane_user;
 ```
 
-5. **Appliquer les migrations**
+La base et l'utilisateur PostgreSQL ne sont pas des comptes de connexion à l'interface web.
+
+### 3. Configurer les variables locales
+
+Copier `.env.example` vers `.env` :
+
+```powershell
+# Windows PowerShell
+Copy-Item .env.example .env
+```
+
+```bash
+# macOS ou Linux
+cp .env.example .env
+```
+
+Modifier ensuite `.env` avec vos propres valeurs. Ce fichier est ignoré par Git.
+
+| Variable | Rôle |
+| --- | --- |
+| `DJANGO_SECRET_KEY` | Clé secrète Django, unique pour cette installation ; obligatoire. |
+| `DJANGO_DEBUG` | `True` pour le développement local, `False` pour un déploiement configuré. |
+| `DJANGO_ALLOWED_HOSTS` | Hôtes autorisés, séparés par des virgules. |
+| `DB_NAME` | Nom de la base PostgreSQL. |
+| `DB_USER` | Utilisateur PostgreSQL. |
+| `DB_PASSWORD` | Mot de passe de cet utilisateur. |
+| `DB_HOST` | Adresse du serveur PostgreSQL. |
+| `DB_PORT` | Port PostgreSQL, généralement `5432`. |
+
+La configuration lit d'abord les variables d'environnement du système, puis les valeurs absentes dans `.env`. Une clé de développement peut être générée avec :
+
+```bash
+python -c "from django.core.management.utils import get_random_secret_key; print(get_random_secret_key())"
+```
+
+### 4. Créer les tables et un compte web
+
 ```bash
 python manage.py migrate
-```
-
-6. **Créer un superutilisateur** (optionnel)
-```bash
 python manage.py createsuperuser
-```
-
-### Lancement
-
-```bash
-# Démarrer le serveur Django
 python manage.py runserver
-
-# L'API sera accessible à http://127.0.0.1:8000/api/
-# L'admin Django à http://127.0.0.1:8000/admin/
 ```
 
----
+Ouvrir ensuite [http://127.0.0.1:8000/login/](http://127.0.0.1:8000/login/) et se connecter avec le compte créé par `createsuperuser`. Le serveur lancé par `runserver` est destiné au développement local.
 
-## 📊 Architecture & Modèles de Données
+## Première utilisation
 
-### Entités principales
+L'interface comporte trois accès principaux :
 
-| Entité | Description |
-|--------|-------------|
-| **Staff** | Personnel hospitalier (infirmiers, docteurs, etc.) |
-| **Role** | Rôles du personnel (IDE, AS, Médecin, etc.) |
-| **Specialty** | Spéccialisations (Urgences, Réanimation, etc.) |
-| **Certification** | Certifications requises (ACLS, etc.) |
-| **Contract** | Contrats d'emploi avec règles (CDI, CDD, horaires, etc.) |
-| **Service** | Services hospitaliers (Urgences, Chirurgie, etc.) |
-| **CareUnit** | Unités de soins (lits dans un service) |
-| **Shift** | Créneaux de travail à pouvoir |
-| **ShiftAssignment** | Affectations de soignants aux créneaux |
-| **Absence** | Congés, arrêts maladie, etc. |
-| **PatientLoad** | Charge patient par unité de soins |
+| Adresse | Fonction |
+| --- | --- |
+| `/login/` | Connexion à l'application. |
+| `/manage/` | Tableau de bord et consultation des données. |
+| `/` ou `/home/` | Personnel, génération du planning et affectations enregistrées. |
+| `/admin/` | Administration Django des modèles. |
+| `/api/` | Racine navigable de l'API REST. |
 
----
+Le tableau `/manage/` affiche les données via l'API. Pour constituer un jeu de données initial, le chemin le plus simple est `/admin/`. Créer, dans l'ordre : un service, une unité de soins, un type de garde, un type de contrat, un soignant et son contrat, puis une garde. Ajouter les certifications requises et détenues si la garde en exige. Un compte `User` Django peut être associé à un `Staff`, mais ce lien est facultatif dans le modèle.
 
-## 🔌 Endpoints API
+La page `/` permet de choisir un service et des dates, de générer une proposition, puis de l'enregistrer. Elle propose également une action qui efface **toutes** les affectations enregistrées. Cette action est globale, sans filtre par service ou date.
 
-### Gestion du Personnel
-```
-GET    /api/staff/                           # Lister tous les soignants
-POST   /api/staff/                           # Créer un soignant
-GET    /api/staff/{id}/                      # Détails d'un soignant
-PUT    /api/staff/{id}/                      # Modifier un soignant
-DELETE /api/staff/{id}/                      # Supprimer un soignant
-```
+## Modèle de données
 
-### Gestion des Rôles & Compétences
-```
-GET    /api/roles/                           # Lister les rôles
-GET    /api/specialties/                     # Lister les spécialités
-GET    /api/certifications/                  # Lister les certifications
-GET    /api/staff-certifications/            # Certifications des soignants
-```
+Les modèles métier sont définis dans `planning/models.py`. Voici leurs principaux groupes et relations :
 
-### Gestion des Contrats & Services
-```
-GET    /api/contract-types/                  # Types de contrats
-GET    /api/contracts/                       # Contrats
-GET    /api/services/                        # Services hospitaliers
-GET    /api/care-units/                      # Unités de soins
-```
+| Domaine | Modèles | Utilité |
+| --- | --- | --- |
+| Personnel | `Staff`, `Role`, `StaffRole` | Identité et rôles des soignants. |
+| Compétences | `Specialty`, `StaffSpecialty`, `Certification`, `CertificationDependency`, `StaffCertification` | Spécialités et certifications, avec dates d'obtention et d'expiration. |
+| Contrats | `ContractType`, `Contract` | Période de contrat, limite hebdomadaire, autorisation des nuits et charge contractuelle. |
+| Indisponibilités | `AbsenceType`, `Absence`, `Preference` | Absences et préférences ; certaines préférences peuvent bloquer une affectation. |
+| Organisation | `Service`, `CareUnit`, `ServiceStatus`, `StaffServiceAssignment` | Services, unités, état et rattachement du personnel. |
+| Activité | `PatientLoad`, `StaffLoan` | Charge en patients et prêts de personnel entre services. |
+| Planning | `ShiftType`, `Shift`, `ShiftRequiredCertification`, `ShiftAssignment`, `Rule` | Types de garde, besoins, affectations et paramètres de règles. |
 
-### Gestion des Gardes & Affectations
-```
-GET    /api/shifts/                          # Lister les gardes
-POST   /api/shifts/                          # Créer une garde
-GET    /api/shift-assignments/               # Affectations
-POST   /api/shift-assignments/               # Affecter un soignant
-```
+Une garde appartient à une unité de soins, qui appartient à un service. `min_staff` et `max_staff` indiquent l'effectif demandé pour cette garde. `ShiftRequiredCertification` associe les certifications exigées à une garde. Une contrainte d'unicité empêche de créer deux fois la même paire garde/soignant en base.
 
-### Gestion des Absences
-```
-GET    /api/absences/                        # Lister les absences
-POST   /api/absences/                        # Créer une absence
-GET    /api/absence-types/                   # Types d'absence
-```
+Les modèles `AuthUser` et `AuthGroup` visibles dans `models.py` sont des références non gérées aux tables d'authentification Django. Le compte web utilisé par `Staff.user` est le modèle `django.contrib.auth.models.User`.
 
-### 🎯 Endpoints de Planning (Phase 3)
-```
-POST   /api/available-staff/                 # Soignants éligibles pour une garde
-POST   /api/planning/generate/               # Générer un planning
-POST   /api/planning/commit/                 # Valider et sauvegarder le planning
-POST   /api/planning/generate-commit/        # Générer et valider en une seule requête
-POST   /api/planning/clear/                  # Effacer un planning
-```
+## API REST
 
----
+Les ressources ci-dessous sont enregistrées avec des `ModelViewSet` DRF. Chaque préfixe fournit les opérations usuelles de liste, détail, création, modification et suppression : `GET /api/<préfixe>/`, `GET /api/<préfixe>/<id>/`, `POST`, `PUT/PATCH` et `DELETE`.
 
-## 🧪 Tests
+| Préfixe `/api/…/` | Ressource |
+| --- | --- |
+| `staff/`, `roles/`, `staff-roles/` | Personnel et rôles. |
+| `specialties/`, `staff-specialties/` | Spécialités. |
+| `certifications/`, `certification-dependencies/`, `staff-certifications/` | Certifications. |
+| `contract-types/`, `contracts/` | Types et périodes de contrat. |
+| `absence-types/`, `absences/`, `preferences/` | Absences et préférences. |
+| `services/`, `care-units/`, `service-statuses/` | Organisation des soins. |
+| `staff-service-assignments/`, `patient-loads/`, `staff-loans/` | Rattachements, charge et prêts. |
+| `shift-types/`, `shifts/`, `shift-required-certifications/` | Définition des gardes. |
+| `shift-assignments/`, `rules/` | Affectations enregistrées et règles. |
 
-La suite complète de tests couvre tous les cas d'usage critiques :
+Les routes spécifiques au planning sont :
 
-```bash
-# Exécuter tous les tests
-python manage.py test
+| Méthode et adresse | Effet |
+| --- | --- |
+| `GET /api/available-staff/?shift_id=1&check_date=2026-04-01` | Retourne une liste de soignants disponibles selon les filtres de cette vue. |
+| `POST /api/planning/generate/` | Calcule une proposition sans la sauvegarder. |
+| `POST /api/planning/commit/` | Enregistre les affectations transmises, après validation. |
+| `POST /api/planning/clear-all/` | Supprime toutes les affectations enregistrées. |
 
-# Exécuter un test spécifique
-python manage.py test planning.tests.ApiStaffTests.test_staff_list
+Les classes `GenerateAndCommitPlanningView` et `ClearPlanningView` existent dans `views.py`, mais ne sont **pas enregistrées** dans `planning/urls.py`. Les URL `/api/planning/generate-commit/` et `/api/planning/clear/` ne sont donc pas disponibles.
 
-# Avec plus de détails
-python manage.py test --verbosity=2
-```
+### Exemple : proposer puis enregistrer un planning
 
-### Tests inclus
-- ✅ CRUD opérations sur tous les modèles
-- ✅ Validation des certifications pour les gardes
-- ✅ Gestion des absences et exclusions
-- ✅ Génération et validation de planning
-- ✅ Évitement des chevauchements de gardes
-- ✅ Respect des contraintes de contrats
-- ✅ Affectations multiples par garde
+Les identifiants `service_id`, `shift_id` et `assigned_staff` ci-dessous sont illustratifs : utiliser ceux créés dans votre base.
 
-**Résultat actuel : 8/8 tests ✅**
-
----
-
-## 🔧 Phase 3 - Moteur de Planning Intelligent
-
-### Fonctionnalités implémentées
-
-1. **Génération automatique de planning**
-   - Sélection intelligente des soignants éligibles
-   - Respect des `min_staff` et `max_staff` par garde
-   - Évitement des chevauchements
-
-2. **Validations strictes**
-   - Soignant actif
-   - Absence de conflit d'horaire
-   - Certifications valides et à jour
-   - Contrat actif pour la période
-   - Permissions de travail de nuit
-
-3. **Scoring et Pénalités**
-   - Calcul du coût de planning
-   - Détection des gardes non pourvues
-   - Rapports détaillés des problèmes
-
-4. **Affectations multiples**
-   - Support des gardes nécessitant plusieurs soignants
-   - Distribution équilibrée
-
-### Exemple d'utilisation
-
-```bash
-# 1. Générer un planning
-POST /api/planning/generate/ HTTP/1.1
+```http
+POST /api/planning/generate/
 Content-Type: application/json
 
 {
@@ -230,20 +221,14 @@ Content-Type: application/json
   "start_date": "2026-04-01",
   "end_date": "2026-04-07"
 }
+```
 
-# Réponse
-{
-  "from": "2026-04-01",
-  "to": "2026-04-07",
-  "service_id": 1,
-  "assignments_count": 35,
-  "unfilled_shifts": 2,
-  "penalty_score": 200,
-  "details": [...]
-}
+La réponse comprend `from`, `to`, `service_id`, `assignments_count`, `unfilled_shifts`, `penalty_score` et `details`. Chaque élément de `details` contient au minimum `shift_id`, `assigned_staff` et `assigned_count`. Les gardes insuffisamment pourvues incluent aussi `reason`, `needed` et `excluded_details`.
 
-# 2. Valider et sauvegarder
-POST /api/planning/commit/ HTTP/1.1
+Après examen, envoyer les affectations voulues à l'endpoint de validation :
+
+```http
+POST /api/planning/commit/
 Content-Type: application/json
 
 {
@@ -254,95 +239,46 @@ Content-Type: application/json
 }
 ```
 
----
+En cas de succès, la réponse contient le nombre d'affectations créées (`created`) et le code HTTP `201`. Une affectation invalide détectée par le sérialiseur annule la transaction. Les éléments sans `shift_id` ou `assigned_staff` et les identifiants introuvables sont ignorés par la vue de validation ; vérifier donc le résultat et les données enregistrées.
 
-## 📁 Structure du Projet
+## Moteur de planning
 
+`planning/views.py` contient le calcul de proposition. Le moteur sélectionne les gardes du service dont le début et la fin tombent dans la période demandée, puis traite chaque garde dans l'ordre de début. Il examine les soignants actifs, écarte ceux qui ne satisfont pas les contraintes, calcule un score pour les autres et retient les candidats au score le plus faible jusqu'à `max_staff` (ou `min_staff` si aucun maximum n'est défini).
+
+Les vérifications implémentées pendant la génération portent sur :
+
+- l'absence du soignant à la date de début de la garde ;
+- le chevauchement avec une garde déjà enregistrée ou proposée ;
+- un repos minimal de **12 heures par défaut**, configurable par une `Rule` de type `repos_minimal` ;
+- les certifications requises, obtenues et encore valides ;
+- l'existence d'un contrat actif et l'autorisation des gardes dont le type porte le nom `Nuit` ;
+- les préférences marquées comme contraintes impératives ;
+- le plafond d'heures hebdomadaires défini par `ContractType.max_hours_per_week`.
+
+Le score utilisé par la génération ajoute une pénalité selon le nombre de gardes déjà attribuées et en cas de nuits consécutives ; il accorde un bonus de continuité si le soignant travaillait dans la même unité la veille. Il s'agit d'une **heuristique gloutonne**, sans garantie d'optimum global. Le `ShiftAssignmentSerializer` revalide les contraintes lors de l'enregistrement.
+
+**Interprétation des compteurs :** `assignments_count` compte les gardes qui ont au moins un soignant proposé, et non le nombre total de personnes affectées. `unfilled_shifts` compte seulement les gardes sans aucun soignant ; une garde partiellement pourvue peut donc ne pas être comptée comme non pourvue. Examiner `assigned_count` et `needed` dans `details` avant la validation.
+
+## Tests
+
+`planning/tests.py` contient 8 cas sur l'API, les absences, les chevauchements et le planning. `planning/tests_phase3.py` contient 4 cas supplémentaires sur le repos, les heures et les préférences.
+
+```bash
+python manage.py check
+python manage.py test planning
 ```
-hosiplane/
-├── hospisched/                # Configuration Django
-│   ├── settings.py           # Paramètres
-│   ├── urls.py               # Routes principales
-│   └── wsgi.py
-├── planning/                 # Application principale
-│   ├── models.py             # Modèles (25+ modèles)
-│   ├── serializers.py        # Sérialiseurs DRF
-│   ├── views.py              # Vues API & Planning
-│   ├── urls.py               # Routes API
-│   ├── tests.py              # Tests (8 tests)
-│   └── admin.py              # Interface admin
-├── phase1/                   # Documentation Phase 1
-│   ├── schema/               # Schéma SQL
-│   └── queries/              # Requêtes SQL
-├── manage.py                 # CLI Django
-└── db.sqlite3               # Base de données (dev)
-```
 
----
+Django crée une base de test PostgreSQL pour exécuter les tests ; l'utilisateur de la base doit en avoir le droit. Lors de la vérification de ce dépôt, **9 tests sur 12 passent**. Les deux tests `test_generate_and_commit` et `test_generate_commit_clear_planning` échouent sur des URL non enregistrées (HTTP 404). `test_soft_constraints_scoring` échoue car le candidat choisi ne correspond pas à celui attendu par le test. Les tests produisent aussi des avertissements sur des dates de garde sans fuseau horaire.
 
-## 🛠️ Technologie Stack
+## Limites connues
 
-| Composant | Technologie |
-|-----------|------------|
-| Backend | Python 3.14 + Django 6.0 |
-| API | Django REST Framework |
-| Base de données | PostgreSQL 12+ |
-| Validation | DRF Serializers |
-| Tests | Django TestCase + DRF APIClient |
+- L'API n'a pas de classes de permission définies dans les vues ni dans `REST_FRAMEWORK`. Les pages web demandent une connexion, mais cela ne protège pas à lui seul les endpoints API. **Ne pas exposer cette application telle quelle sur Internet.**
+- `DJANGO_DEBUG=True` est prévu pour le développement local. Il faut aussi définir les hôtes autorisés, les paramètres de sécurité Django, la gestion des fichiers statiques et une politique d'accès avant un déploiement.
+- La génération est une proposition fondée sur les données présentes. Elle ne crée ni gardes ni données de démonstration, et ne garantit pas une couverture complète.
+- La vue `available-staff` emploie des filtres différents de ceux du moteur de génération ; son résultat ne doit pas être considéré comme une validation définitive d'affectation.
+- Le champ `is_absent_today` du sérialiseur personnel utilise encore une date fixe (`2026-04-09`). Il ne représente pas toujours la date courante.
+- Les supports de présentation du dépôt peuvent décrire des fonctionnalités envisagées ou d'anciennes routes. `planning/urls.py` et le code des vues constituent la référence pour l'API disponible.
 
----
+## Licence
 
-## 📝 Fonctionnalités clés
-
-### Phase 1 : Data Modeling ✅
-- Schéma SQL complet avec 25+ tables
-- Relations complètes (FK, M2M)
-- Contraintes d'intégrité
-
-### Phase 2 : API REST ✅
-- 30+ endpoints CRUD
-- Sérialiseurs avec validation
-- ViewSets avec filtrage
-
-### Phase 3 : Planning Engine ✅
-- Génération intelligente
-- Respect des contraintes
-- Validations métier
-- Gestion d'erreurs robuste
-
----
-
-## 🔐 Sécurité
-
-- Validation stricte de toutes les entrées
-- Gestion des absences et conflits
-- Respect des contrats d'emploi
-- Certifications à jour obligatoires
-- Audit des modifications (timestamps)
-
----
-
-## 📞 Support & Documentation
-
-Pour des détails complets sur chaque phase :
-- `phase1/docs/` - Modèle de données
-- `phase1/schema/` - Scripts SQL
-- `planning/tests.py` - Cas de test
-
----
-
-## ✨ Prochaines Améliorations Possibles
-
-- [ ] Ajouter les temps de repos minimum entre gardes
-- [ ] Équilibrage automatique des heures par soignant
-- [ ] Intégration de préférences (soft constraints)
-- [ ] Export PDF/Excel des plannings
-- [ ] Interface web frontend
-- [ ] Notifications des changements
-- [ ] API de consultation du planning
-- [ ] Historique des versions
-
----
-
-**Développé pour : Bootcamp Informatique**
-**Status : Production Prête ✅**
+Aucune licence de réutilisation n'est actuellement incluse dans ce dépôt.
